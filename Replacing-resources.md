@@ -1,0 +1,72 @@
+Xposed makes it easy to replace resources, for example images or strings. Here is how:
+
+# Simple resources
+```java
+public static void init(String startClassName) {
+	if (startClassName != null)
+		return;
+	
+	try {
+		XResources.setSystemWideReplacement("android", "bool", "config_unplugTurnsOnScreen", false);
+		XposedBridge.hookInitPackageResources(Example.class, "handleInitPackageResources", Callback.PRIORITY_DEFAULT);
+	} catch (Throwable t) {
+		XposedBridge.log(t);
+	}
+}
+
+@SuppressWarnings("unused")
+private static void handleInitPackageResources(String packageName, XResources res) {
+	// replacements only for SystemUI
+	if (!packageName.equals("com.android.systemui"))
+		return;
+	
+	// different ways to specify the resources to be replaced
+	res.setReplacement(0x7f080083, "YEAH!"); // WLAN toggle text. You should not do this because the id is not fixed. Only for framework resources, you could use android.R.string.something
+	res.setReplacement("com.android.systemui:string/quickpanel_bluetooth_text", "WOO!");
+	res.setReplacement("com.android.systemui", "string", "quickpanel_gps_text", "HOO!");
+	res.setReplacement("com.android.systemui", "integer", "config_maxLevelOfSignalStrengthIndicator", 6);
+}
+```
+
+This is for "simple" replacements where you can give the replacement value directly. This works for: Boolean, Color, Drawable, Integer, int[], String and String[].
+
+# Complex resources
+More complex resources (like layouts) have to be referenced from your module's resources. Let's say you want to replace an icon. Here is the code:
+```java
+package de.robv.android.xposed.mods.tutorial;
+
+import android.content.res.XModuleResources;
+import android.content.res.XResources;
+import de.robv.android.xposed.Callback;
+import de.robv.android.xposed.XposedBridge;
+
+public class Tutorial {
+	private static final String MODULE_PATH = null; // injected by XposedBridge
+	
+	public static void init(String startClassName) {
+		if (startClassName != null)
+			return;
+		
+		try {
+			XposedBridge.hookInitPackageResources(Tutorial.class, "handleInitPackageResources", Callback.PRIORITY_DEFAULT);
+		} catch (Throwable t) {
+			XposedBridge.log(t);
+		}
+	}
+	
+	@SuppressWarnings("unused")
+	private static void handleInitPackageResources(String packageName, XResources res) {
+		// replacements only for SystemUI
+		if (!packageName.equals("com.android.systemui"))
+			return;
+		
+		XModuleResources modRes = XModuleResources.createInstance(MODULE_PATH, res);
+		res.setReplacement("com.android.systemui", "drawable", "some_icon", modRes.fwd(R.drawable.myicon));
+	}
+}
+```
+
+Then you add "res/drawables/myicon.png" to your module, which should replace "some_icon" in the SystemUI package. The same technique works also for layouts, drawables, all the resource types mentioned above and a few more. And you can make use of [qualifiers](http://developer.android.com/guide/topics/resources/providing-resources.html#AlternativeResources), for example if you need different resources for landscape or lower densities.
+Also you will probably need this if the original resource uses qualifiers. You cannot replace only the landscape version of a layout for example, you always replace the whole layout.
+
+> By the way, the `MODULE_PATH` declaration might look strange to you because it is initialized with a `NULL` value. But if you declare it in the way seen above, Xposed will set it to the path of your module.
