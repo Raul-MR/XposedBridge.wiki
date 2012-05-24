@@ -70,3 +70,25 @@ Then you add "res/drawables/myicon.png" to your module, which should replace "so
 Also you will probably need this if the original resource uses qualifiers. You cannot replace only the landscape version of a layout for example, you always replace the whole layout.
 
 > By the way, the `MODULE_PATH` declaration might look strange to you because it is initialized with a `NULL` value. But if you declare it in the way seen above, Xposed will set it to the path of your module.
+
+# Modifying layouts
+Although you can replace layouts completely as described above, you should remember some downsides of this. You have to copy the complete layout from the original, which reduces compatibility with other ROMs. Themes might be lost. And only one module can replace a layout. If you two modules try to, the last one will win.
+
+As a good alternative, you can use post-inflate hooks. This is what you do:
+```java
+private static void handleInitPackageResources(String packageName, XResources res) {
+	if (packageName.equals("com.android.systemui")) {
+		try {
+			res.hookLayout("com.android.systemui", "layout", "tw_status_bar", XposedTweakbox.class, "handleStatusbarInflated", Callback.PRIORITY_DEFAULT);
+		} catch (Exception e) { XposedBridge.log(e); }
+	}
+}
+
+private static void handleStatusbarInflated(View view, ResourceNames resNames, String variant, XResources res) {
+	try {
+		TextView clock = (TextView) view.findViewById(res.getIdentifier("clock", "id", "com.android.systemui"));
+		clock.setTextColor(Color.RED);
+	} catch (Exception e) { XposedBridge.log(e); }
+}
+```
+The method `handleStatusbarInflated` is called whenever the layout "tw_status_bar" has been inflated. 
