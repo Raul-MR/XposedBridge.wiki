@@ -30,6 +30,8 @@ private static void handleInitPackageResources(String packageName, XResources re
 
 This is for "simple" replacements where you can give the replacement value directly. This works for: Boolean, Color, Drawable, Integer, int[], String and String[].
 
+As you can see, there are a few different ways to set a replacement resource. For those resources that are part of the framework and that should be replaced in all apps, you call `XResources.setSystemWideReplacement(...)` in the `init` method. For app-specific resources, you register a callback via `hookInitPackageResources` and call `res.setReplacement` there. If you add a replacement for a framework resource here, it will only be valid for this app (calling `setSystemWideReplacement` will not behave as you expect at this time).
+
 # Complex resources
 More complex resources (like layouts) have to be referenced from your module's resources. Let's say you want to replace an icon. Here is the code:
 ```java
