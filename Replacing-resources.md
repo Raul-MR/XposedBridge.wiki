@@ -91,4 +91,4 @@ private static void handleStatusbarInflated(View view, ResourceNames resNames, S
 	} catch (Exception e) { XposedBridge.log(e); }
 }
 ```
-The method `handleStatusbarInflated` is called whenever the layout "tw_status_bar" has been inflated. 
+The method `handleStatusbarInflated` is called whenever the layout "tw_status_bar" has been inflated. You get the just created view as a parameter and can modify it as needed. You also get the parameters `resNames` to identify which layout the method was called for (in case you are using the same method for multiple layouts) and `variant`, which might for example contain `layout-land` if that it is the version of the layout that was loaded. The last parameter `res` helps you to get IDs or additonal resources from the same source as the layout.
