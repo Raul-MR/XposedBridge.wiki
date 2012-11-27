@@ -15,7 +15,7 @@ The jar is located at `/data/xposed/XposedBridge.jar` and its source code can be
 # Method hooking/replacing
 What really creates the power of Xposed is the possibility to "hook" method calls. When you do a modification by editing an APK and you touch the smali code, you insert/change the commands directly. If you want to do the same without editing the APK, there might be some dark ways to change the binary, compiled code. But that would require exactly the same code to be present that the mod was created for. Even if you decompile it at runtime and try to do changes to the smali code based on pattern search, this can be confused just by use of different variable ("register") numbers. So I decided to change the behaviour on the smallest unit that can be cleanly defined in Java: methods.
 
-XposedBridge has a private, native method `hookMethodNative`. This method is implemented in the extended `app_process` as well. It takes a Method object that you can get via Java reflection and change the VM internal definition of the method. It will change the method type to "native" and link the method implementation to its own native, generic method. That means that every time the hooked method is called, the generic method will be called instead without the caller knowing about it. In this method, the method `handleHookedMethod` in XposedBridge is called, passing over the arguments to the method call, the `this` reference etc. And this method then takes care of calling methods that have registered for this method call. Those can change the arguments for the call, then call the original method, then do something with the result. Or skip anything of that. It is very flexible. Whatever is returned as a result from these methods is passed back to the original caller.
+XposedBridge has a private, native method `hookMethodNative`. This method is implemented in the extended `app_process` as well. It takes a Method object that you can get via Java reflection and change the VM internal definition of the method. It will change the method type to "native" and link the method implementation to its own native, generic method. That means that every time the hooked method is called, the generic method will be called instead without the caller knowing about it. In this method, the method `handleHookedMethod` in XposedBridge is called, passing over the arguments to the method call, the `this` reference etc. And this method then takes care of calling methods that have registered for this method call. Those can change the arguments for the call, then call the original method, then do something with the result. Or skip anything of that. It is very flexible.
 
 Ok, enough theory. Let's create a module now!
 
@@ -38,14 +38,14 @@ Now let's turn the project into something loaded by Xposed, a module. The module
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name" >
         <meta-data android:value="true" android:name="xposedmodule"/>
-        <meta-data android:value="1.7.*" android:name="xposedminversion"/>
+        <meta-data android:value="2.0rc1.*" android:name="xposedminversion"/>
     </application>
 </manifest>
 ```
 
 Next, make the XposedBridge API known to the project. You could import the XposedBridge project and add it as a reference, but then Eclipse would try to install it (to a wrong location) when you test your app. So better download the XposedBridgeApi.jar from [here](https://github.com/rovo89/XposedMods/blob/master/XposedLibrary/XposedBridgeApi.jar?raw=true) and copy it to the root folder of your app. Then right-click on it and select Build Path => Add to Build Path.
 
-As an alternative: Download the [XposedLibrary](https://github.com/rovo89/XposedMods/tree/master/XposedLibrary) project and import it into your Eclipse workspace. Then add a reference to it in your project as shown [here](http://developer.android.com/guide/developing/projects/projects-eclipse.html#ReferencingLibraryProject). This includes also some Preference UI classes you can use if you want to over some user settings. More might be added in the future. You can add the JAR as a library from this project and don't need to keep a copy for every module you develop.
+Even better alternative: Download the [XposedLibrary](https://github.com/rovo89/XposedMods/tree/master/XposedLibrary) project and import it into your Eclipse workspace. Then add a reference to it in your project as shown [here](http://developer.android.com/guide/developing/projects/projects-eclipse.html#ReferencingLibraryProject). This includes also some Preference UI classes you can use if you want to over some user settings. More might be added in the future. With this, you don't need to keep a copy for every module you develop.
 
 > To find out the version of the API you are using, look in the Package Explorer under your project => Referenced Libraries => XposedBridgeApi.jar => assets => VERSION.
 
@@ -58,41 +58,37 @@ public class Tutorial {
 }
 ```
 
-For the first step, we will just do some logging to show that the module was loaded. What you have to know is that XposedBridge loads the modules by invoking their static `init` method.
+For the first step, we will just do some logging to show that the module was loaded. A module can have a few entry points. Which one(s) you choose depends on the what you want to modify. You can have Xposed call a function in your module when the Android system boots, when a new app is about to be loaded, when the resources for an app are initialised and so on.
 
-The method signature can be found in the interface `MethodSignatureGuide` that is also in the JAR. You can find it in the Package Explorer under your project => Referenced Libraries => XposedBridgeApi.jar => de.robv.android.xposed => MethodSignatureGuide.class. Double-click on it and you will see the source code.
+A bit further down this tutorial, you will learn that the necessary changes need to be done in one specific app, so let's go with the "let me know when a new app is loaded" entry point. All entry points are marked with a sub-interface of IXposedMod. In this case, it's IXposedHookLoadPackage which you need to implement. It's actually just one method with one parameter that gives more information about the context to the implementing module. In our example, let's log the name of the loaded app:
 
-The signature is shown to be `void init(String startClassName);`. To make things easier to handle, Xposed calls only static methods (you can still hook instance methods!), so you have to imagine this for all methods you find there. As the Javadoc mentions, the `init` method has a `String` parameter, which contains a class to be started for some command line apps and which is `null` for the Zygote initialization. So let's only look at the Zygote process and apps started by it and write a log message for it:
 ```java
 package de.robv.android.xposed.mods.tutorial;
 
+import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 
-public class Tutorial {
-    public static void init(String startClassName) {
-        if (startClassName != null)
-            return;
-        
-        XposedBridge.log("yes! we were loaded!");
+public class Tutorial implements IXposedHookLoadPackage {
+    public void handleLoadPackage(final LoadPackageParam lpparam) throws Throwable {
+        XposedBridge.log("Loaded app: " + lpparam.packageName);
     }
 }
 ```
 
 This log method writes the message to the standard logcat (tag `Xposed`) and to /data/xposed/debug.log`.
 
-The only thing that is still missing now is a hint for XposedBridge which classes contain the `init` method. This is done via a file called `xposed_init`. Create a new text file with that name in the `assets` folder. In this file, each line contains one fully qualified class name. In this case, this is `de.robv.android.xposed.mods.tutorial.Tutorial`.
+The only thing that is still missing now is a hint for XposedBridge which classes contain such entry points. This is done via a file called `xposed_init`. Create a new text file with that name in the `assets` folder. In this file, each line contains one fully qualified class name. In this case, this is `de.robv.android.xposed.mods.tutorial.Tutorial`.
 
 # Trying it out
 Save your files. Then run your project as Android application. As this is the first time you install it, you need to enable it before you can use it. Open the Xposed Installer app and make sure you have installed the framework. Then go to the "Modules" tab. You should find your app in there. Check the box to enable it. Then reboot. You will not see a difference of course, but if you check `/data/xposed/debug.log`, you should see something like this:
 ```
-Loading Xposed...
-Loading modules from /data/app/de.robv.android.xposed.mods.crtoffeffect-2.apk
-  Loading class de.robv.android.xposed.mods.crtoffeffect.CrtOffEffect
-Loading modules from /data/app/de.robv.android.xposed.mods.redclock-1.apk
-  Loading class de.robv.android.xposed.mods.redclock.RedClock
+Loading Xposed (for Zygote)...
 Loading modules from /data/app/de.robv.android.xposed.mods.tutorial-1.apk
   Loading class de.robv.android.xposed.mods.tutorial.Tutorial
-yes! we were loaded!
+Loaded app: com.android.systemui
+Loaded app: com.android.settings
+... (many more apps follow)
 ```
 
 Voila! That worked. You now have an Xposed module. It could just be a bit more useful than writing logs...
@@ -115,125 +111,87 @@ final void updateClock() {
 ```
 
 That looks perfect for modifications because it is a very specific method which seems to be the only means of setting the text for the clock. If we add something after every call to this method that changes the color and the text of the clock, that should work. So let's do it.
-> For the text color alone, there is an even better way, but that would make the tutorial even longer.
+> For the text color alone, there is an even better way. See the example for "Modifying layouts" on "[Replacing resources](https://github.com/rovo89/XposedBridge/wiki/Replacing-resources)".
 
 # Using reflection to find and hook a method
-What do we already know? We have a method `updateClock` in class `com.android.systemui.statusbar.policy.Clock` that we want to intercept. We found this class inside the SystemUI sources, so it will only be available in the process for the SystemUI. Some other classes belong to the framework and are available everywhere. If we tried to get any information and references to this class directly in the `init` mehod, this would fail because it is the wrong process. So let's implement something to execute certain code only when a specified package is about to be loaded:
+What do we already know? We have a method `updateClock` in class `com.android.systemui.statusbar.policy.Clock` that we want to intercept. We found this class inside the SystemUI sources, so it will only be available in the process for the SystemUI. Some other classes belong to the framework and are available everywhere. If we tried to get any information and references to this class directly in the `handleLoadPackage` mehod, this would fail because it is the wrong process. So let's implement a condition to execute certain code only when a specified package is about to be loaded:
+```java
+public void handleLoadPackage(final LoadPackageParam lpparam) throws Throwable {
+    if (!lpparam.packageName.equals("com.android.systemui"))
+        return;
+
+    XposedBridge.log("we are in SystemUI!");
+}
+```
+
+Using the parameter, we can easily check if we are in the correct package. Once we verified that, we get access to the classes in that packages with the ClassLoader which is also referenced from this variable. Now we can look for the `com.android.systemui.statusbar.policy.Clock` class and its `updateClock` method and tell XposedBridge to hook it:
 ```java
 package de.robv.android.xposed.mods.tutorial;
 
-import de.robv.android.xposed.Callback;
-import de.robv.android.xposed.XposedBridge;
+import static de.robv.android.xposed.XposedHelpers.findAndHookMethod;
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 
-public class Tutorial {
-    public static void init(String startClassName) {
-        if (startClassName != null)
+public class Tutorial implements IXposedHookLoadPackage {
+    public void handleLoadPackage(final LoadPackageParam lpparam) throws Throwable {
+    	if (!lpparam.packageName.equals("com.android.systemui"))
             return;
-        
-        try {
-            XposedBridge.hookLoadPackage(Tutorial.class, "handleLoadPackage", Callback.PRIORITY_DEFAULT);
-        } catch (Throwable t) {
-            XposedBridge.log(t);
-        }
-    }
-    
-    private static void handleLoadPackage(String packageName, ClassLoader classLoader) {
-        if (!packageName.equals("com.android.systemui"))
-            return;
-        
-        XposedBridge.log("we are in SystemUI!");
+    	
+    	findAndHookMethod("com.android.systemui.statusbar.policy.Clock", lpparam.classLoader, "handleUpdateClock", new XC_MethodHook() {
+    		@Override
+    		protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+    			// this will be called before the clock was updated by the original method
+    		}
+    		@Override
+    		protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+    			// this will be called after the clock was updated by the original method
+    		}
+	});
     }
 }
 ```
 
-With `hookLoadPackage` we rely on a helper in XposedBridge. The call says that whenever a package is about to be loaded, please call function `handleLoadPackage` in class `Tutorial`. Please note the `try .. catch` block. It is generally advisable to catch as much as possible. While exceptions are caught by the framework where possible, there are some situations where an exception could cause crashes. For example, when we hook a method and throw an exception in the handler, this will be passed on to the original caller, which might not expect to get a NoSuchMethodException etc. Catching exceptions means usually will mean that your modification does not work, but the process continues as usual. So we have a soft fallback, no bootloop etc.
+`findAndHookMethod` is a [helper](https://github.com/rovo89/XposedBridge/wiki/Helpers) function. Note the static import, which is automatically added if you configure it as described in the linked page. This method looks up the `Clock` class using the ClassLoader for the SystemUI package. Then it looks for the `updateClock` method in it. If there were any parameters to this method, you would have to list the types (classes) of these parameters afterwards. There are different ways to do this, but as our method doesn't have any parameters, let's skip this for now. As the last argument, you need to provide an implementation of the `XC_MethodHook` class. For smaller modifications, you can use a anonymous class. If you have much code, it's better to create a normal class and only create the instance here. The helper will then do everything necessary to hook the method as described above.
 
-The `handleLoadPackage` method has to have a signature as defined in in `MethodSignatureGuide` (see above). The name can be different, but the parameters and return value have to be the same. Whether I you define the method as private or public does not really matter because the framework makes it accessible anyway. So I used the most restrictive choice here.
+There are two methods in `XC_MethodHook` that you can override. You can override both or even none, but the latter makes absolutely no sense. These methods are `beforeHookedMethod` and `afterHookedMethod`. It's not too hard to guess that the are executed before/after the original method. You can use the "before" method to evaluate/manipulate the parameters of the method call (via `param.args`) and even prevent the call to the original method (sending your own result). The "after" method can be used to do something based on the result of the original method. You can also manipulate the result at this point. And of course, you can add your own code which should be executed exactly before/after the method call.
 
-Using the first parameter, we can easily check if we are in the correct package. Once we verified that, we get access to the classes in that packages with the ClassLoader from the second parameter. Now we can look for the `com.android.systemui.statusbar.policy.Clock` class and its `updateClock` method and tell XposedBridge to hook it:
-```java
-private static void handleLoadPackage(String packageName, ClassLoader classLoader) {
-    if (!packageName.equals("com.android.systemui"))
-        return;
-    
-    try {
-        Method updateClock =
-            Class.forName("com.android.systemui.statusbar.policy.Clock", false, classLoader)
-            .getDeclaredMethod("updateClock");
-        XposedBridge.hookMethod(updateClock, Tutorial.class, "handleUpdateClock", Callback.PRIORITY_DEFAULT);
-    } catch (Exception e) {
-        XposedBridge.log(e);
-    }
-}
+> If you want to replace a method completely, have a look at the subclass `XC_MethodReplacement` instead, where you just need to override `replaceHookedMethod`.
 
-private static Object handleUpdateClock(Iterator<Callback> iterator, Method method, Object thisObject, Object[] args) throws Throwable {
-    Object result = XposedBridge.callNext(iterator, method, thisObject, args);
-    return result;
-}
-```
-
-The `Class.forName(..).getDeclaredMethod(..)` stuff is normal Java reflection. If the method had parameters, you would have to specify them here. Again, exceptions are caught because we do not want the SystemUI loading to crash just because we had a typo in the class name or so.
-
-Once we have a reference to the method, we use `hookMethod` to intercept it. The method signature of the callback (here method `handleUpdateClock`) can be found in `MethodSignatureGuide` as well. The implementation as shown above will just call the original method as if the method had not been hooked.
-
-XposedBridge keeps a list of registered callbacks for each hooked method, and with the `callNext` you well.. call the next one. Those with highest priority (as defined in hookMethod) are called first. The original method has always the lowest priority. So if you have hooked a method with callbacks A (prio high) and B (prio default), then whenever the hooked method is called, A will be called instead. When (and if) A calls `callNext`, it will call B with that. And when/if B calls `callNext`, it will call the original method with that. So A could influence the arguments B gets to see, which could further change them before passing them on. The result of the original method can be processed by B first, but A has the final word what the original caller gets. You are not forced to use `callNext` though. If you want to return a different result anyway, you can do so. No need to call the original method and then discard the result.
+XposedBridge keeps a list of registered callbacks for each hooked method. Those with highest priority (as defined in hookMethod) are called first. The original method has always the lowest priority. So if you have hooked a method with callbacks A (prio high) and B (prio default), then whenever the hooked method is called, the control flow will be this: A.before -> B.before -> original method -> B.after -> A.after. So A could influence the arguments B gets to see, which could further change them before passing them on. The result of the original method can be processed by B first, but A has the final word what the original caller gets.
 
 # Final steps: Execute your own code before/after the method call
 Alright, you have now a method that is called every time the `updateClock` method is called, with exactly that context (i.e. you're in the SystemUI process). Now let's modify something.
 
-First thing to check: Do we have a reference to the concrete Clock object? Yes we have, it's in the `thisObject` parameter. So if the method was called with `myClock.updateClock()`, then `thisObject` would be `myClock` (or rather the reference it contains, you cannot change the variable in the calling context).
+First thing to check: Do we have a reference to the concrete Clock object? Yes we have, it's in the `param.thisObject` parameter. So if the method was called with `myClock.updateClock()`, then `param.thisObject` would be `myClock`.
 
-Next: What can we do with the clock? If you have a look at the code of the `Clock` class, you will see that it inherits from `TextView`. So you can use methods like `setText`, `getText` and `setTextColor` once you have casted the `Clock` reference to `TextView`.
+Next: What can we do with the clock? If you have a look at the code of the `Clock` class, you will see that it inherits from `TextView`. So you can use methods like `setText`, `getText` and `setTextColor` once you have casted the `Clock` reference to `TextView`. The changes should be done after the original method has set the new time. We can therefore leave out the `beforeHookedMethod`.
 
 So here is the complete source code:
 ```java
 package de.robv.android.xposed.mods.tutorial;
 
-import java.lang.reflect.Method;
-import java.util.Iterator;
-
+import static de.robv.android.xposed.XposedHelpers.findAndHookMethod;
 import android.graphics.Color;
 import android.widget.TextView;
-import de.robv.android.xposed.Callback;
-import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 
-public class Tutorial {
-    public static void init(String startClassName) {
-        if (startClassName != null)
+public class Tutorial implements IXposedHookLoadPackage {
+    public void handleLoadPackage(final LoadPackageParam lpparam) throws Throwable {
+    	if (!lpparam.packageName.equals("com.android.systemui"))
             return;
-        
-        try {
-            XposedBridge.hookLoadPackage(Tutorial.class, "handleLoadPackage", Callback.PRIORITY_DEFAULT);
-        } catch (Throwable t) {
-            XposedBridge.log(t);
-        }
-    }
-    
-    private static void handleLoadPackage(String packageName, ClassLoader classLoader) {
-        if (!packageName.equals("com.android.systemui"))
-            return;
-        
-        try {
-            Method updateClock =
-                Class.forName("com.android.systemui.statusbar.policy.Clock", false, classLoader)
-                .getDeclaredMethod("updateClock");
-            XposedBridge.hookMethod(updateClock, Tutorial.class, "handleUpdateClock", Callback.PRIORITY_DEFAULT);
-        } catch (Exception e) {
-            XposedBridge.log(e);
-        }
-    }
-    
-    private static Object handleUpdateClock(Iterator<Callback> iterator, Method method, Object thisObject, Object[] args) throws Throwable {
-        Object result = XposedBridge.callNext(iterator, method, thisObject, args);
-        try {
-            TextView tv = (TextView) thisObject;
-            String text = tv.getText().toString();
-            tv.setText(text + " :)");
-            tv.setTextColor(Color.RED);
-        } catch (Exception e) {
-            XposedBridge.log(e);
-        }
-        return result;
+    	
+    	findAndHookMethod("com.android.systemui.statusbar.policy.Clock", lpparam.classLoader, "updateClock", new XC_MethodHook() {
+    		@Override
+    		protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+			TextView tv = (TextView) param.thisObject;
+			String text = tv.getText().toString();
+			tv.setText(text + " :)");
+			tv.setTextColor(Color.RED);
+    		}
+	});
     }
 }
 ```
