@@ -38,14 +38,17 @@ Now let's turn the project into something loaded by Xposed, a module. The module
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name" >
         <meta-data android:value="true" android:name="xposedmodule"/>
-        <meta-data android:value="2.0rc1.*" android:name="xposedminversion"/>
+        <meta-data android:value="2.0*" android:name="xposedminversion"/>
+        <meta-data android:value="Demonstration of the Xposed framework.\nMakes the status bar clock red." android:name="xposeddescription"/>
     </application>
 </manifest>
 ```
 
 Next, make the XposedBridge API known to the project. You could import the XposedBridge project and add it as a reference, but then Eclipse would try to install it (to a wrong location) when you test your app. So better download the XposedBridgeApi.jar from [here](https://github.com/rovo89/XposedMods/blob/master/XposedLibrary/XposedBridgeApi.jar?raw=true) and copy it to the root folder of your app. Then right-click on it and select Build Path => Add to Build Path.
 
-Even better alternative: Download the [XposedLibrary](https://github.com/rovo89/XposedMods/tree/master/XposedLibrary) project and import it into your Eclipse workspace. Then add a reference to it in your project as shown [here](http://developer.android.com/guide/developing/projects/projects-eclipse.html#ReferencingLibraryProject). This includes also some Preference UI classes you can use if you want to over some user settings. More might be added in the future. With this, you don't need to keep a copy for every module you develop.
+Even better alternative: Download the [XposedLibrary](https://github.com/rovo89/XposedMods/tree/master/XposedLibrary) project and import it into your Eclipse workspace. Then you can reference XposedBridgeApi.jar in this project: In the build path configuration of your project, tab "Libraries", click "Add JARs", then select "XposedLibrary => XposedBridgeApi.jar".
+The advantage is that you need only one copy of the API and you can update all of your modules at once (this works best if you check out the repository with Git).
+If you follow this approach, you can make use of some Preference UI classes you can use if you want to over some user settings. More might be added in the future. You can find a description how to do this [here](http://developer.android.com/guide/developing/projects/projects-eclipse.html#ReferencingLibraryProject).
 
 > To find out the version of the API you are using, look in the Package Explorer under your project => Referenced Libraries => XposedBridgeApi.jar => assets => VERSION.
 
