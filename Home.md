@@ -1,1 +1,1 @@
-Welcome to the XposedBridge wiki!
+Please have a look at the [page overview](_pages) for available documentation.
