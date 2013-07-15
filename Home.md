@@ -1,1 +1,1 @@
-Please have a look at the [page overview](_pages) for available documentation.
+Please have a look at the [page overview](/rovo89/XposedBridge/wiki/_pages) for available documentation.
