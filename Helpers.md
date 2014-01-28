@@ -26,7 +26,7 @@ These methods let you associate any values with either an instance of an object 
 ### assetAsByteArray
 This method returns an asset as a byte array. If you want to load your module's resources, you can use something like this:
 ```java
-public class XposedTweakbox {
+public class XposedTweakbox implements IXposedHookZygoteInit {
 	@Override
 	public void initZygote(StartupParam startupParam) throws Throwable {
 		Resources tweakboxRes = XModuleResources.createInstance(startupParam.modulePath, null);
