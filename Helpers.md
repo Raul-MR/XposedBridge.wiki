@@ -27,13 +27,9 @@ These methods let you associate any values with either an instance of an object 
 This method returns an asset as a byte array. If you want to load your module's resources, you can use something like this:
 ```java
 public class XposedTweakbox {
-	private static final String MODULE_PATH = null; // injected by XposedBridge
-	
-	public static void init(String startClassName) throws Exception {
-		if (startClassName != null)
-			return;
-		
-		Resources tweakboxRes = XModuleResources.createInstance(MODULE_PATH, null);
+	@Override
+	public void initZygote(StartupParam startupParam) throws Throwable {
+		Resources tweakboxRes = XModuleResources.createInstance(startupParam.modulePath, null);
 		byte[] crtPatch = assetAsByteArray(tweakboxRes, "crtfix_samsung_d506192d5049a4042fb84c0265edfe42.bsdiff");
 ...
 ```
