@@ -1,30 +1,34 @@
 Alright.. you want to learn how you can create a new module for Xposed? Then read this tutorial (or let's rather call it "extensive essay") and learn how to approach this. This includes not only the technical "create this file and insert ...", but also the thinking behind it, which is the step where value is created and for which you really need to understand what you do and why. If you feel like "TL;DR", you can just look at the final source code and read the "[Making the project an Xposed module](#definingmodules)" chapter. But you will get a better understanding if you read the whole tutorial. You will save the time spent for reading this later because you don't have to figure everything out yourself.
 
 # The modification subject
-You will recreate the red clock example that you can download from the first post and that can be found at [Github](https://github.com/rovo89/XposedMods/tree/master/RedClock) as well. It includes changing the color of the statusbar clock to red and adding a smiley. I'm choosing this example because it is a rather small, but easily visible change. Also, it uses some of the basic methods provided by the framework.
+You will recreate the red clock example that can be found at [Github](https://github.com/rovo89/XposedExamples/tree/master/RedClock) as well. It includes changing the color of the status bar clock to red and adding a smiley. I'm choosing this example because it is a rather small, but easily visible change. Also, it uses some of the basic methods provided by the framework.
 
 # How Xposed works
 Before beginning with your modification, you should get a rough idea how Xposed works (you might skip this section though if you feel too bored). Here is how:
 
-There is a process that is called "Zygote". This is the heart of the Android runtime. Every application is started by it and it holds the central system services. This process is started by an `/init.rc` script when the phone is booted. The process start is done with `/system/bin/app_process`, which loads the needed classes and invokes the initialization methods.
+There is a process that is called "Zygote". This is the heart of the Android runtime. Every application is started as a copy ("fork") of it. This process is started by an `/init.rc` script when the phone is booted. The process start is done with `/system/bin/app_process`, which loads the needed classes and invokes the initialization methods.
 
 This is where Xposed comes into play. When you install the framework, an [extended app_process](https://github.com/rovo89/Xposed) executable is copied to `/system/bin`. This extended startup process adds an additional jar to the classpath and calls methods from there at certain places. For instance, just after the VM has been created, even before the `main` method of Zygote has been called. And inside that method, we are part of Zygote and can act in its context.
 
-The jar is located at `/data/xposed/XposedBridge.jar` and its source code can be found [here](https://github.com/rovo89/XposedBridge). Looking at the class [XposedBridge] (https://github.com/rovo89/XposedBridge/blob/master/src/de/robv/android/xposed/XposedBridge.java), you can see the `main` method. This is what I wrote about above, this gets called in the very beginning of the process. Some initializations are done there and also the modules are loaded (I will come back to module loading later).
+The jar is located at `/data/data/de.robv.android.xposed.installer/bin/XposedBridge.jar` and its source code can be found [here](https://github.com/rovo89/XposedBridge). Looking at the class [XposedBridge] (https://github.com/rovo89/XposedBridge/blob/master/src/de/robv/android/xposed/XposedBridge.java), you can see the `main` method. This is what I wrote about above, this gets called in the very beginning of the process. Some initializations are done there and also the modules are loaded (I will come back to module loading later).
 
-# Method hooking/replacing
-What really creates the power of Xposed is the possibility to "hook" method calls. When you do a modification by editing an APK and you touch the smali code, you insert/change the commands directly. If you want to do the same without editing the APK, there might be some dark ways to change the binary, compiled code. But that would require exactly the same code to be present that the mod was created for. Even if you decompile it at runtime and try to do changes to the smali code based on pattern search, this can be confused just by use of different variable ("register") numbers. So I decided to change the behaviour on the smallest unit that can be cleanly defined in Java: methods.
+#### Method hooking/replacing
+What really creates the power of Xposed is the possibility to "hook" method calls. When you do a modification by decompiling an APK, you can insert/change commands directly wherever you want. However, you will need to recompile/sign the APK afterwards and you can only distribute the whole package.
+With the hooks you can place with Xposed, you can't modify the code inside methods (it would be impossible to define clearly what kind of changes you want to do in which place). Instead, you can inject your own code before and after methods, which are the smallest unit in Java that can be addressed clearly.
 
-XposedBridge has a private, native method `hookMethodNative`. This method is implemented in the extended `app_process` as well. It takes a Method object that you can get via Java reflection and change the VM internal definition of the method. It will change the method type to "native" and link the method implementation to its own native, generic method. That means that every time the hooked method is called, the generic method will be called instead without the caller knowing about it. In this method, the method `handleHookedMethod` in XposedBridge is called, passing over the arguments to the method call, the `this` reference etc. And this method then takes care of calling methods that have registered for this method call. Those can change the arguments for the call, then call the original method, then do something with the result. Or skip anything of that. It is very flexible.
+XposedBridge has a private, native method `hookMethodNative`. This method is implemented in the extended `app_process` as well. It will change the method type to "native" and link the method implementation to its own native, generic method. That means that every time the hooked method is called, the generic method will be called instead without the caller knowing about it. In this method, the method `handleHookedMethod` in XposedBridge is called, passing over the arguments to the method call, the `this` reference etc. And this method then takes care of invoking callbacks that have been registered for this method call. Those can change the arguments for the call, change instance/static variables, invoke other methods, do something with the result... or skip anything of that. It is very flexible.
 
 Ok, enough theory. Let's create a module now!
 
 # Creating the project
-A module is normal app, just with some special meta data and files. So begin with creating a new Android project. I assume you have already done this before. If not, the [official documentation] (http://developer.android.com/sdk/installing.html) is quite detailed. When asked for the SDK, I chose 4.0.3 (API 15), because this is what my phone is running on at the moment. I suggest you try this as well and do not start experiments yet. You don't need to create an activity because the modification does not have any user-interface. After answering that question, you should have a blank project.
+A module is normal app, just with some special meta data and files. So begin with creating a new Android project. I assume you have already done this before. If not, the [official documentation] (http://developer.android.com/sdk/installing.html) is quite detailed. When asked for the SDK, I chose 4.0.3 (API 15). I suggest you try this as well and do not start experiments yet. You don't need to create an activity because the modification does not have any user-interface. After answering that question, you should have a blank project.
 
 <a name="definingmodules" />
 # Making the project an Xposed module
-Now let's turn the project into something loaded by Xposed, a module. The module list in the Xposed Installer looks for applications with a special meta data flag. You can create it by going to AndroidManifest.xml => Application => Application Nodes (at the bottom) => Add => Meta Data. The name should be `xposedmodule` and the value `true`. Leave the resource empty. You should repeat the same for `xposedminversion` and set it to the API version you are working with (see below). The XML source will now look like this:
+Now let's turn the project into something loaded by Xposed, a module. Several steps are required for this.
+
+#### AndroidManifest.xml
+The module list in the Xposed Installer looks for applications with a special meta data flag. You can create it by going to AndroidManifest.xml => Application => Application Nodes (at the bottom) => Add => Meta Data. The name should be `xposedmodule` and the value `true`. Leave the resource empty. Then repeat the same for `xposedminversion` and `xposeddescription`. The XML source will now look like this:
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -37,21 +41,25 @@ Now let's turn the project into something loaded by Xposed, a module. The module
     <application
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name" >
-        <meta-data android:value="true" android:name="xposedmodule"/>
-        <meta-data android:value="2.0*" android:name="xposedminversion"/>
-        <meta-data android:value="Demonstration of the Xposed framework.\nMakes the status bar clock red." android:name="xposeddescription"/>
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="Easy example which makes the status bar clock red and adds a smiley" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="30" />
     </application>
 </manifest>
 ```
 
-Next, make the XposedBridge API known to the project. You could import the XposedBridge project and add it as a reference, but then Eclipse would try to install it (to a wrong location) when you test your app. So better download the XposedBridgeApi.jar from [here](https://github.com/rovo89/XposedMods/blob/master/XposedLibrary/XposedBridgeApi.jar?raw=true) and copy it to the root folder of your app. Then right-click on it and select Build Path => Add to Build Path.
+#### XposedBridgeApi.jar
+Next, make the XposedBridge API known to the project. You can download XposedBridgeApi-<version>.jar from the first post of the [XDA thread(http://forum.xda-developers.com/showthread.php?t=1574401). Copy it into a subfolder called `lib`. Then right-click on it and select Build Path => Add to Build Path.
 
-Even better alternative: Download the [XposedLibrary](https://github.com/rovo89/XposedMods/tree/master/XposedLibrary) project and import it into your Eclipse workspace. Then you can reference XposedBridgeApi.jar in this project: In the build path configuration of your project, tab "Libraries", click "Add JARs", then select "XposedLibrary => XposedBridgeApi.jar".
-The advantage is that you need only one copy of the API and you can update all of your modules at once (this works best if you check out the repository with Git).
-If you follow this approach, you can make use of some Preference UI classes you can use if you want to over some user settings. More might be added in the future. You can find a description how to do this [here](http://developer.android.com/guide/developing/projects/projects-eclipse.html#ReferencingLibraryProject).
+> Make sure that the API classes are not included (but only referenced) in your compiled APK, otherwise you will get an `IllegalAccessError`. Files in the `libs` (with "s") folder are automatically included by Eclipse, so don't put the API file there.
 
-> To find out the version of the API you are using, look in the Package Explorer under your project => Referenced Libraries => XposedBridgeApi.jar => assets => VERSION.
-
+#### Module implementation
 Now you can create a class for your module. Mine is named "Tutorial" and is in the package `de.robv.android.xposed.mods.tutorial`:
 ```java
 package de.robv.android.xposed.mods.tutorial;
@@ -79,12 +87,13 @@ public class Tutorial implements IXposedHookLoadPackage {
 }
 ```
 
-This log method writes the message to the standard logcat (tag `Xposed`) and to /data/xposed/debug.log`.
+This log method writes the message to the standard logcat (tag `Xposed`) and to /data/data/de.robv.android.xposed.installer/log/debug.log` (which is easily accessible via the Xposed Installer).
 
+#### assets/xposed_init
 The only thing that is still missing now is a hint for XposedBridge which classes contain such entry points. This is done via a file called `xposed_init`. Create a new text file with that name in the `assets` folder. In this file, each line contains one fully qualified class name. In this case, this is `de.robv.android.xposed.mods.tutorial.Tutorial`.
 
 # Trying it out
-Save your files. Then run your project as Android application. As this is the first time you install it, you need to enable it before you can use it. Open the Xposed Installer app and make sure you have installed the framework. Then go to the "Modules" tab. You should find your app in there. Check the box to enable it. Then reboot. You will not see a difference of course, but if you check `/data/xposed/debug.log`, you should see something like this:
+Save your files. Then run your project as Android application. As this is the first time you install it, you need to enable it before you can use it. Open the Xposed Installer app and make sure you have installed the framework. Then go to the "Modules" tab. You should find your app in there. Check the box to enable it. Then reboot. You will not see a difference of course, but if you check the log, you should see something like this:
 ```
 Loading Xposed (for Zygote)...
 Loading modules from /data/app/de.robv.android.xposed.mods.tutorial-1.apk
@@ -94,7 +103,7 @@ Loaded app: com.android.settings
 ... (many more apps follow)
 ```
 
-Voila! That worked. You now have an Xposed module. It could just be a bit more useful than writing logs...
+Voilà! That worked. You now have an Xposed module. It could just be a bit more useful than writing logs...
 
 # Exploring your target and finding a way to modify it
 Ok, so now begins the part that can be very different depending on what you want to do. If you have modded APKs before, you probably know how to think here. In general, you first need to get some details about the implementation of the target. In this tutorial, the target is the clock in the statusbar. It helps to know that the statusbar and lots of other things are part of the SystemUI. So let's begin our search there.
