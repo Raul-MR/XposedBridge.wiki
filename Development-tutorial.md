@@ -112,9 +112,9 @@ Possibility one: Decompile it. This will give you the exact implementation, but 
 Possibility two: Get the AOSP sources (e.g. [here] (http://source.android.com/source/downloading.html) or [here] (http://grepcode.com/snapshot/repository.grepcode.com/java/ext/com.google.android/android/4.0.3_r1/) and look there. This can be quite different from your ROM, but in this case it is a similar or even the same implementation.
 I would look at AOSP first and see if that is enough. If I need more details, look at the actual decompiled code.
 
-You can look for classes with "clock" in their name or containing that string. Other things to look for are resources and layout used. If you downloaded the official AOSP code, you can start looking in `frameworks/base/packages/SystemUI`. You will find quite a few places where "clock" appears. This is normal and indeed there will be different ways to implement a modification. Keep in mind that you can "only" hook methods. So you have to find a place where you can insert some code to do the magic either before, after or replacing a method. Also you do not really know from where you were called, so you should hook methods that are as specific as possible because then you don't need to guess whether you where called from the intended location.
+You can look for classes with "clock" in their name or containing that string. Other things to look for are resources and layout used. If you downloaded the official AOSP code, you can start looking in `frameworks/base/packages/SystemUI`. You will find quite a few places where "clock" appears. This is normal and indeed there will be different ways to implement a modification. Keep in mind that you can "only" hook methods. So you have to find a place where you can insert some code to do the magic either before, after or replacing a method. You should hook methods that are as specific as possible, not ones that are called thousands of times to avoid performance issues and unintended side-effects.
 
-In this case, you might find that the layout `res/layout/status_bar.xml` contains a reference to a custom view with the class `com.android.systemui.statusbar.policy.Clock`. Multiple ideas might come to your mind now. The text color is defined via a `textAppearance` attribute, so the cleanest way to change it would be to change the appearance definition. However, the this is not possible with the Xposed framework and probably won't be (it's too deep in native code). Replacing the layout for the statusbar would be possible, but an overkill for the small change you are trying to make. Instead, look at this class. There is a method called `updateClock`, which seems to be called every minute to update the time:
+In this case, you might find that the layout `res/layout/status_bar.xml` contains a reference to a custom view with the class `com.android.systemui.statusbar.policy.Clock`. Multiple ideas might come to your mind now. The text color is defined via a `textAppearance` attribute, so the cleanest way to change it would be to change the appearance definition. However, the this is not possible to change styles with the Xposed framework and probably won't be (it's too deep in native code). Replacing the layout for the statusbar would be possible, but an overkill for the small change you are trying to make. Instead, look at this class. There is a method called `updateClock`, which seems to be called every minute to update the time:
 ```java
 final void updateClock() {
     mCalendar.setTimeInMillis(System.currentTimeMillis());
@@ -128,7 +128,7 @@ That looks perfect for modifications because it is a very specific method which 
 # Using reflection to find and hook a method
 What do we already know? We have a method `updateClock` in class `com.android.systemui.statusbar.policy.Clock` that we want to intercept. We found this class inside the SystemUI sources, so it will only be available in the process for the SystemUI. Some other classes belong to the framework and are available everywhere. If we tried to get any information and references to this class directly in the `handleLoadPackage` mehod, this would fail because it is the wrong process. So let's implement a condition to execute certain code only when a specified package is about to be loaded:
 ```java
-public void handleLoadPackage(final LoadPackageParam lpparam) throws Throwable {
+public void handleLoadPackage(LoadPackageParam lpparam) throws Throwable {
     if (!lpparam.packageName.equals("com.android.systemui"))
         return;
 
@@ -177,7 +177,7 @@ Alright, you have now a method that is called every time the `updateClock` metho
 
 First thing to check: Do we have a reference to the concrete Clock object? Yes we have, it's in the `param.thisObject` parameter. So if the method was called with `myClock.updateClock()`, then `param.thisObject` would be `myClock`.
 
-Next: What can we do with the clock? If you have a look at the code of the `Clock` class, you will see that it inherits from `TextView`. So you can use methods like `setText`, `getText` and `setTextColor` once you have casted the `Clock` reference to `TextView`. The changes should be done after the original method has set the new time. We can therefore leave out the `beforeHookedMethod`.
+Next: What can we do with the clock? The `Clock` class is not available, you can't cast `param.thisObject` to class (don't even try to). However it inherits from `TextView`. So you can use methods like `setText`, `getText` and `setTextColor` once you have casted the `Clock` reference to `TextView`. The changes should be done after the original method has set the new time. As there is nothing to do before the method call, we can leave out the `beforeHookedMethod`. Calling the (empty) "super" method is not necessary.
 
 So here is the complete source code:
 ```java
