@@ -55,7 +55,7 @@ The module list in the Xposed Installer looks for applications with a special me
 ```
 
 #### XposedBridgeApi.jar
-Next, make the XposedBridge API known to the project. You can download XposedBridgeApi-<version>.jar from the first post of the [XDA thread(http://forum.xda-developers.com/showthread.php?t=1574401). Copy it into a subfolder called `lib`. Then right-click on it and select Build Path => Add to Build Path.
+Next, make the XposedBridge API known to the project. You can download XposedBridgeApi-<version>.jar from the first post of [this XDA thread](http://forum.xda-developers.com/apps/xposed/xposed-api-changelog-t2714067). Copy it into a subfolder called `lib`. Then right-click on it and select Build Path => Add to Build Path.
 
 > Make sure that the API classes are not included (but only referenced) in your compiled APK, otherwise you will get an `IllegalAccessError`. Files in the `libs` (with "s") folder are automatically included by Eclipse, so don't put the API file there.
 
