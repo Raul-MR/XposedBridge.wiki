@@ -28,7 +28,7 @@ A module is normal app, just with some special meta data and files. So begin wit
 Now let's turn the project into something loaded by Xposed, a module. Several steps are required for this.
 
 #### AndroidManifest.xml
-The module list in the Xposed Installer looks for applications with a special meta data flag. You can create it by going to AndroidManifest.xml => Application => Application Nodes (at the bottom) => Add => Meta Data. The name should be `xposedmodule` and the value `true`. Leave the resource empty. Then repeat the same for `xposedminversion` and `xposeddescription`. The XML source will now look like this:
+The module list in the Xposed Installer looks for applications with a special meta data flag. You can create it by going to AndroidManifest.xml => Application => Application Nodes (at the bottom) => Add => Meta Data. The name should be `xposedmodule` and the value `true`. Leave the resource empty. Then repeat the same for `xposedminversion` (see below) and `xposeddescription` (a very short description of your module). The XML source will now look like this:
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -55,7 +55,8 @@ The module list in the Xposed Installer looks for applications with a special me
 ```
 
 #### XposedBridgeApi.jar
-Next, make the XposedBridge API known to the project. You can download XposedBridgeApi-<version>.jar from the first post of [this XDA thread](http://forum.xda-developers.com/xposed/xposed-api-changelog-t2714067). Copy it into a subfolder called `lib`. Then right-click on it and select Build Path => Add to Build Path.
+Next, make the XposedBridge API known to the project. You can download `XposedBridgeApi-<version>.jar` from the first post of [this XDA thread](http://forum.xda-developers.com/xposed/xposed-api-changelog-t2714067). Copy it into a subfolder called `lib`. Then right-click on it and select Build Path => Add to Build Path.
+The `<version>` from the file name is the one you insert as `xposedminversion` in the manifest.
 
 > Make sure that the API classes are not included (but only referenced) in your compiled APK, otherwise you will get an `IllegalAccessError`. Files in the `libs` (with "s") folder are automatically included by Eclipse, so don't put the API file there.
 
